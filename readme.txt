@@ -3,7 +3,7 @@ Contributors: Print.App
 Tags: customizer, photo album, print shop, web2print, gift print, diy print, product customizer, web-to-print, print software, print solution, HTML5 WYSIWYG, t-shirt designer, wysiwyg print editor, business card
 Requires at least: 3.8
 Tested up to: 7.1
-Stable tag: 2.4.4
+Stable tag: 2.4.5
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -100,6 +100,9 @@ Check out our [website for more details](https://print.app)
 3. Admin settings manager.
 
 == Changelog ==
+
+= 2.4.5 =
+New: the details the store chose to include with orders ("Include in order details" on a design object, e.g. the name on a business card) are added to the order line as their own fields, such as "Name: Jane Smith". They show in the order admin and order emails and come through the WooCommerce REST API and webhooks
 
 = 2.4.4 =
 New: a "Lulu" WooCommerce shipping method. Added to a shipping zone, it shows customers Lulu's shipping options for their address at checkout, with Lulu's prices (plus an optional markup) and estimated delivery dates, and the option they pick is the level Lulu ships the order with. Offered once a Lulu API key and secret are saved, for carts where every item is a Lulu product
