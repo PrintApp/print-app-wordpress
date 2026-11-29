@@ -31,17 +31,21 @@
 	const META_RATE_LEVEL = '_print_app_lulu_level';	// on the order's shipping line: the level the customer chose
 	const SHIPPING_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD'];	// the currencies Lulu prices shipping in
 
-	// Sending in steps: hosts stop a PHP run after 30-60 s or at their memory limit, and an order
-	// of many personalised items has as many cover PDFs (several MB each) to prepare. Covers are
-	// saved as they're ready, a run hands over to the next after STEP_SECONDS, and a run the
-	// server stops anyway is picked up by the safety-net run queued when it started.
+	// Sending in steps: hosts stop a PHP run after 30-60 s, at their memory limit, or (LiteSpeed,
+	// e.g. Hostinger) a few seconds after the request that started a background task closes, and
+	// an order of many personalised items has as many cover PDFs (several MB each) to prepare.
+	// Covers are saved as they're ready, a run hands over to the next after STEP_SECONDS, and a
+	// run the server stops anyway is picked up by the safety-net run queued when it started.
 	const META_COVERS = '_print_app_lulu_covers';	// covers ready so far: "itemId:projectId" => URL
 	const META_RUNNING = '_print_app_lulu_running';	// set while a run works; still set = it was stopped
-	const META_INTERRUPTS = '_print_app_lulu_interrupts';
+	const META_INTERRUPTS = '_print_app_lulu_interrupts';	// stopped runs in a row that got no cover further
+	const META_READY_AT_STOP = '_print_app_lulu_ready_at_stop';	// covers ready when the last stop was found
 	const STEP_SECONDS = 20;
-	const LOCK_SECONDS = 5 * MINUTE_IN_SECONDS;	// longer than any run that isn't stopped
-	const SAFETY_NET_SECONDS = 6 * MINUTE_IN_SECONDS;
+	const LOCK_SECONDS = 90;	// renewed before every step (a cover, the send): only a stopped run's lapses
+	const SAFETY_NET_SECONDS = 2 * MINUTE_IN_SECONDS;	// after a stopped run's lock has lapsed
 	const MAX_INTERRUPTS = 5;
+	const COVER_TIMEOUT = 60;	// under LOCK_SECONDS
+	const NOTE_FROM_COVERS = 4;	// an order this big gets a "preparing" note
 
 	// Orders are sent: switched on, with an API key and secret.
 	function enabled() {
@@ -150,7 +154,7 @@
 		$name = wp_unique_filename($uploads['path'], sanitize_file_name(sprintf('printapp-cover-%s-%s.pdf', $order->get_order_number(), wp_generate_password(24, false))));
 		$file = trailingslashit($uploads['path']) . $name;
 
-		$response = wp_remote_get('https://pdf.print.app/' . rawurlencode($project_id), ['timeout' => 120, 'stream' => true, 'filename' => $file]);
+		$response = wp_remote_get('https://pdf.print.app/' . rawurlencode($project_id), ['timeout' => COVER_TIMEOUT, 'stream' => true, 'filename' => $file]);
 		if (is_wp_error($response)) {
 			@unlink($file);
 			return new \WP_Error('cover', $response->get_error_message(), ['retry' => true]);
@@ -343,6 +347,7 @@
 			if (!empty($covers[$key])) continue;
 			if (time() - $started >= STEP_SECONDS) return true;
 
+			hold_lock($order->get_id());
 			$cover = store_cover($order, $line['project_id']);
 			if (is_wp_error($cover)) return $cover;
 			$covers[$key] = $cover;
@@ -353,6 +358,7 @@
 		$urls = [];
 		foreach ($lines as $line) $urls[] = $covers[$line['item_id'] . ':' . $line['project_id']];
 
+		hold_lock($order->get_id());
 		$result = request('POST', '/print-jobs/', print_job($order, $lines, $urls));
 		if (is_wp_error($result)) return $result;
 
@@ -365,6 +371,15 @@
 			return new \WP_Error('lulu_rejected', "Lulu didn't accept the print job (HTTP {$result['status']}): " . describe_error($result), ['retry' => $retry]);
 		}
 		return $result['body'];
+	}
+
+	// One run at a time per order: two at once could both send it, and Lulu would print it twice.
+	function lock_key($order_id) {
+		return 'print_app_lulu_lock_' . $order_id;
+	}
+
+	function hold_lock($order_id) {
+		set_transient(lock_key($order_id), 1, LOCK_SECONDS);
 	}
 
 	// The next send run for an order; it replaces any queued one, so there's never more than one.
@@ -400,17 +415,21 @@
 		$order = wc_get_order($order_id);
 		if (!$order || !enabled() || $order->get_meta(META_JOB)) return;
 
-		$lock = 'print_app_lulu_lock_' . $order_id;	// two runs at once could both send the order
-		if (get_transient($lock)) {
+		if (get_transient(lock_key($order_id))) {
 			schedule($order_id, LOCK_SECONDS);	// another run is at it: look again once it's done
 			return;
 		}
-		set_transient($lock, 1, LOCK_SECONDS);
+		hold_lock($order_id);
 
 		$environment = environment() === 'sandbox' ? ' (sandbox)' : '';
+		$first = !$order->get_meta(META_COVERS) && !$order->get_meta(META_RUNNING);
 		if (!sent_order_continues($order, $environment)) {
-			delete_transient($lock);
+			delete_transient(lock_key($order_id));
 			return;
+		}
+		$total = count(order_lines($order));
+		if ($first && $total >= NOTE_FROM_COVERS) {
+			$order->add_order_note(sprintf('Lulu%s: preparing %d covers, a few at a time. The order goes to Lulu once they are all ready, usually within a few minutes.', $environment, $total));
 		}
 
 		// the safety net: if the server stops this run part-way, a later one picks the order up
@@ -421,7 +440,7 @@
 		try {
 			$job = create_print_job($order);
 		} finally {
-			delete_transient($lock);
+			delete_transient(lock_key($order_id));
 		}
 		$order->delete_meta_data(META_RUNNING);
 
@@ -432,6 +451,7 @@
 		}
 		unschedule($order_id);
 		$order->delete_meta_data(META_INTERRUPTS);
+		$order->delete_meta_data(META_READY_AT_STOP);
 
 		if (is_wp_error($job)) {
 			$attempts = (int) $order->get_meta(META_ATTEMPTS) + 1;
@@ -466,19 +486,23 @@
 
 	// Whether a run can go ahead after the last one. A last run still marked running never
 	// finished: the server stopped it. That's noted, and the order continues from the covers
-	// already saved, up to MAX_INTERRUPTS times; then it stops for the merchant to look at.
+	// already saved. A host that stops every run still gets a big order through a few covers at
+	// a time, so only stops that got no cover further count: after MAX_INTERRUPTS of those in a
+	// row it stops for the merchant to look at.
 	function sent_order_continues($order, $environment) {
 		if (!$order->get_meta(META_RUNNING)) return true;
 
-		$interrupts = (int) $order->get_meta(META_INTERRUPTS) + 1;
-		$order->delete_meta_data(META_RUNNING);
-		$order->update_meta_data(META_INTERRUPTS, $interrupts);
 		$ready = count((array) ($order->get_meta(META_COVERS) ?: []));
 		$total = count(order_lines($order));
+		$further = $ready > (int) $order->get_meta(META_READY_AT_STOP);
+		$interrupts = $further ? 1 : (int) $order->get_meta(META_INTERRUPTS) + 1;
+		$order->delete_meta_data(META_RUNNING);
+		$order->update_meta_data(META_INTERRUPTS, $interrupts);
+		$order->update_meta_data(META_READY_AT_STOP, $ready);
 
-		if ($interrupts > MAX_INTERRUPTS) {
+		if ($interrupts >= MAX_INTERRUPTS) {
 			$order->update_meta_data(META_STATUS, 'NOT_SENT');
-			$order->add_order_note(sprintf('Lulu%s: not sent. The server stopped preparing the covers %d times (%d of %d ready). Check its PHP memory and time limits, then use the order action "Send Print.App designs to Lulu".',
+			$order->add_order_note(sprintf('Lulu%s: not sent. The server stopped the last %d attempts before another cover was ready (%d of %d ready). Check its PHP memory and time limits, then use the order action "Send Print.App designs to Lulu".',
 				$environment, MAX_INTERRUPTS, $ready, $total));
 			$order->save();
 			unschedule($order->get_id());

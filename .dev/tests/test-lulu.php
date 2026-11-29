@@ -472,7 +472,8 @@ namespace {
 	$GLOBALS['responders']['pdf.print.app/'] = function () { $GLOBALS['now'] += 8; return ['code' => 200, 'body' => "%PDF-1.7\n..."]; };	// 8 s a cover
 	lulu\send_order(1050);
 	check('a run stops taking covers after 20 s and queues the next step at once', count((array) $order->meta[lulu\META_COVERS]) === 3 && !last_request('/print-jobs/')
-		&& array_column(scheduled(lulu\SEND_HOOK), 'delay') === [0] && empty($order->meta[lulu\META_RUNNING]) && !$order->notes, json_encode(array_column(scheduled(lulu\SEND_HOOK), 'delay')));
+		&& array_column(scheduled(lulu\SEND_HOOK), 'delay') === [0] && empty($order->meta[lulu\META_RUNNING]), json_encode(array_column(scheduled(lulu\SEND_HOOK), 'delay')));
+	check('a big order gets one "preparing" note when it starts (2.4.9)', count($order->notes) === 1 && strpos($order->notes[0], 'preparing 8 covers') !== false, json_encode($order->notes));
 	lulu\send_order(1050);
 	check('the next step carries on where the last stopped', count((array) $order->meta[lulu\META_COVERS]) === 6 && count(requests('pdf.print.app/')) === 6);
 	lulu\send_order(1050);
@@ -491,8 +492,10 @@ namespace {
 		&& array_column(scheduled(lulu\SEND_HOOK), 'delay') === [lulu\SAFETY_NET_SECONDS], json_encode(array_column(scheduled(lulu\SEND_HOOK), 'delay')));
 	unset($GLOBALS['transients']['print_app_lulu_lock_1051']);	// the stopped run's lock has expired by then
 	lulu\send_order(1051);
-	check('the safety net notes the stop and finishes from the saved covers', $order->meta[lulu\META_JOB] === '98765' && strpos($order->notes[0], 'stopped the last attempt part-way (2 of 8 covers ready)') !== false
-		&& count(requests('pdf.print.app/')) === 9 && empty($order->meta[lulu\META_INTERRUPTS]), $order->notes[0] ?? '');
+	$stopNotes = array_values(array_filter($order->notes, function ($n) { return strpos($n, 'stopped the last attempt part-way') !== false; }));
+	check('the safety net notes the stop and finishes from the saved covers', $order->meta[lulu\META_JOB] === '98765' && count($stopNotes) === 1 && strpos($stopNotes[0], '(2 of 8 covers ready)') !== false
+		&& count(requests('pdf.print.app/')) === 9 && empty($order->meta[lulu\META_INTERRUPTS]) && empty($order->meta[lulu\META_READY_AT_STOP]), json_encode($order->notes));
+	check('...and the "preparing" note isn\'t repeated after the stop', count(array_filter($order->notes, function ($n) { return strpos($n, 'preparing') !== false; })) === 1);
 
 	// a run while another holds the order's lock looks again later instead of being lost
 	reset_world(); $order = make_big_order(1052, 2);
@@ -504,10 +507,33 @@ namespace {
 	reset_world(); $order = make_big_order(1053, 8);
 	$order->meta[lulu\META_RUNNING] = 1; $order->meta[lulu\META_INTERRUPTS] = lulu\MAX_INTERRUPTS;
 	lulu\send_order(1053);
-	check('after 5 stops it gives up, says why and queues nothing', !$GLOBALS['http'] && !scheduled(lulu\SEND_HOOK) && $order->meta[lulu\META_STATUS] === 'NOT_SENT'
-		&& strpos(end($order->notes), 'stopped preparing the covers 5 times') !== false && strpos(end($order->notes), 'memory and time limits') !== false, end($order->notes));
+	check('after 5 stops in a row with no cover further it gives up, says why and queues nothing', !$GLOBALS['http'] && !scheduled(lulu\SEND_HOOK) && $order->meta[lulu\META_STATUS] === 'NOT_SENT'
+		&& strpos(end($order->notes), 'stopped the last 5 attempts before another cover was ready') !== false && strpos(end($order->notes), 'memory and time limits') !== false, end($order->notes));
 	\printapp\functions\admin\lulu_order_action_send($order);
-	check('a manual send then starts it afresh', empty($order->meta[lulu\META_INTERRUPTS]) && count(scheduled(lulu\SEND_HOOK)) === 1);
+	check('a manual send then starts it afresh', empty($order->meta[lulu\META_INTERRUPTS]) && empty($order->meta[lulu\META_READY_AT_STOP]) && count(scheduled(lulu\SEND_HOOK)) === 1);
+
+	// a host that stops every run after 7 covers (LiteSpeed): a 60-cover order still gets through (2.4.9)
+	reset_world(); $order = make_big_order(1054, 60);
+	$inRun = 0; $lockSeen = [];
+	$GLOBALS['responders']['pdf.print.app/'] = function () use (&$inRun, &$lockSeen) {
+		$lockSeen[] = !empty($GLOBALS['transients']['print_app_lulu_lock_1054']);
+		if (++$inRun === 8) throw new \RuntimeException('stopped');	// the 8th download of a run never finishes
+		return ['code' => 200, 'body' => "%PDF-1.7\n..."];
+	};
+	$posts = 0;
+	$GLOBALS['responders']['/print-jobs/'] = function () use (&$posts) { $posts++; $GLOBALS['lockAtSend'] = !empty($GLOBALS['transients']['print_app_lulu_lock_1054']); return ['code' => 201, 'body' => json_encode(['id' => 4040, 'status' => ['name' => 'CREATED']])]; };
+	$runs = 0; $stops = 0;
+	while (empty($order->meta[lulu\META_JOB]) && $runs < 20) {
+		$runs++; $inRun = 0;
+		try { lulu\send_order(1054); } catch (\RuntimeException $e) { $stops++; unset($GLOBALS['transients']['print_app_lulu_lock_1054']); }	// its lock lapses before the safety net
+	}
+	check('every run stopped after 7 covers, and the 60-cover order still went to Lulu once', $order->meta[lulu\META_JOB] === '4040' && $posts === 1 && $stops > lulu\MAX_INTERRUPTS && count(uploaded()) >= 60, "runs $runs, stops $stops");
+	check('the run held a fresh lock for every cover download and for the send', $lockSeen && !in_array(false, $lockSeen, true) && !empty($GLOBALS['lockAtSend']));
+	check('the safety net comes after a stopped run\'s lock has lapsed', lulu\SAFETY_NET_SECONDS > lulu\LOCK_SECONDS && lulu\COVER_TIMEOUT < lulu\LOCK_SECONDS);
+
+	// a small order gets no "preparing" note
+	reset_world(); $order = make_big_order(1055, 3); lulu\send_order(1055);
+	check('an order of 3 covers just goes, without a "preparing" note', $order->meta[lulu\META_JOB] === '98765' && count($order->notes) === 1 && strpos($order->notes[0], 'sent as print job') !== false, json_encode($order->notes));
 
 	foreach (uploaded() as $file) unlink($file);
 	@rmdir($GLOBALS['uploads_dir']);

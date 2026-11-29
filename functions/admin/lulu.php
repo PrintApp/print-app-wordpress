@@ -256,6 +256,7 @@
 		$order->delete_meta_data(lulu\META_ATTEMPTS);
 		$order->delete_meta_data(lulu\META_TRACKING);
 		$order->delete_meta_data(lulu\META_INTERRUPTS);
+		$order->delete_meta_data(lulu\META_READY_AT_STOP);
 		if ($previous) $order->delete_meta_data(lulu\META_COVERS);	// a resend renders the covers afresh
 		$order->save();
 		lulu\schedule($order->get_id());
