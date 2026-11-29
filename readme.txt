@@ -3,7 +3,7 @@ Contributors: Print.App
 Tags: customizer, photo album, print shop, web2print, gift print, diy print, product customizer, web-to-print, print software, print solution, HTML5 WYSIWYG, t-shirt designer, wysiwyg print editor, business card
 Requires at least: 3.8
 Tested up to: 7.1
-Stable tag: 2.4.7
+Stable tag: 2.4.8
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -100,6 +100,9 @@ Check out our [website for more details](https://print.app)
 3. Admin settings manager.
 
 == Changelog ==
+
+= 2.4.8 =
+Fixed "Save for later" sending the customer to /my-account/ whatever the store calls its My Account page, a 404 on a store whose page is named in another language (mon-compte on a French store). The customer now lands on the store's actual My Account page, where the saved design is listed
 
 = 2.4.7 =
 New: "Phone for deliveries without one" in the Lulu settings. Lulu needs a phone number for every delivery, and WooCommerce leaves the phone optional at checkout; this number, such as your shop's, is sent when a customer gives none

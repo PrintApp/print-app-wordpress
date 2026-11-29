@@ -64,6 +64,11 @@
 			'launchData' 	=> $user_data,
 			'cookieKey' 	=> PRINT_APP_CUSTOMIZATION_KEY,
 			'wp_ajax_url' 	=> admin_url('admin-ajax.php'),
+			//	Where 'Save for later' sends the customer: the store's My Account
+			//	page, whatever it is called. The slug follows the site language
+			//	('mon-compte' on a French store, pomelo-creation.com 2026-11-29)
+			//	and can be renamed, so the client must not assume /my-account/.
+			'accountUrl' 	=> function_exists('wc_get_page_permalink') ? wc_get_page_permalink('myaccount') : '',
 		));
 	}
 
