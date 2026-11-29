@@ -22,6 +22,7 @@
 			'print_app_lulu_client_key'     => __('Lulu API key:', 'printapp'),
 			'print_app_lulu_client_secret'  => __('Lulu API secret:', 'printapp'),
 			'print_app_lulu_contact_email'  => __('Contact email for Lulu:', 'printapp'),
+			'print_app_lulu_fallback_phone' => __('Phone for deliveries without one:', 'printapp'),
 			'print_app_lulu_shipping_level' => __('Lulu shipping level:', 'printapp'),
 			'print_app_lulu_complete_on_ship' => __('Complete shipped orders:', 'printapp'),
 		];
@@ -34,6 +35,7 @@
 		register_setting('print_app', 'print_app_lulu_client_key', ['sanitize_callback' => 'sanitize_text_field']);
 		register_setting('print_app', 'print_app_lulu_client_secret', ['sanitize_callback' => 'sanitize_text_field']);
 		register_setting('print_app', 'print_app_lulu_contact_email', ['sanitize_callback' => 'sanitize_email']);
+		register_setting('print_app', 'print_app_lulu_fallback_phone', ['sanitize_callback' => 'sanitize_text_field']);
 		register_setting('print_app', 'print_app_lulu_shipping_level', ['sanitize_callback' => function ($value) {
 			return in_array($value, lulu\SHIPPING_LEVELS, true) ? $value : 'MAIL';
 		}]);
@@ -64,6 +66,11 @@
 	function print_app_lulu_contact_email() {
 		echo '<input class="regular-text" id="print_app_lulu_contact_email" name="print_app_lulu_contact_email" type="email" value="' . esc_attr(get_option('print_app_lulu_contact_email')) . '" placeholder="' . esc_attr(get_option('admin_email')) . '" />'
 			. '<p class="description">' . __('Lulu writes here if it has questions about a print job. Defaults to the site admin email.', 'printapp') . '</p>';
+	}
+
+	function print_app_lulu_fallback_phone() {
+		echo '<input class="regular-text" id="print_app_lulu_fallback_phone" name="print_app_lulu_fallback_phone" type="tel" value="' . esc_attr(get_option('print_app_lulu_fallback_phone')) . '" />'
+			. '<p class="description">' . __('Lulu needs a phone number for every delivery, for the carrier to call if there\'s a problem. This one, such as your shop\'s number, is used when a customer gives none at checkout. Left empty, such orders aren\'t sent until you add a phone to them.', 'printapp') . '</p>';
 	}
 
 	function print_app_lulu_shipping_level() {

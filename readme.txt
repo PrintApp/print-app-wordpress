@@ -3,7 +3,7 @@ Contributors: Print.App
 Tags: customizer, photo album, print shop, web2print, gift print, diy print, product customizer, web-to-print, print software, print solution, HTML5 WYSIWYG, t-shirt designer, wysiwyg print editor, business card
 Requires at least: 3.8
 Tested up to: 7.1
-Stable tag: 2.4.6
+Stable tag: 2.4.7
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -100,6 +100,10 @@ Check out our [website for more details](https://print.app)
 3. Admin settings manager.
 
 == Changelog ==
+
+= 2.4.7 =
+New: "Phone for deliveries without one" in the Lulu settings. Lulu needs a phone number for every delivery, and WooCommerce leaves the phone optional at checkout; this number, such as your shop's, is sent when a customer gives none
+Changed: when Lulu refuses an order because it has no phone number, the order note now says so plainly and where to add one, instead of showing Lulu's raw error
 
 = 2.4.6 =
 Fixed Lulu orders with several personalised items not reaching Lulu: on many hosts the server stopped the background task part-way through preparing the cover PDFs, with no order note and no retry. Covers are now downloaded straight to a file instead of into memory, prepared a few at a time with progress saved on the order, and a task the server stops anyway is picked up again automatically, with a note in the order

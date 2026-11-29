@@ -227,6 +227,20 @@ namespace {
 	$a = json_decode(last_request('/print-jobs/')['args']['body'], true)['shipping_address'];
 	check('billing address used when the order has no shipping address', $a['name'] === 'Ann Billing' && $a['street1'] === '1 Bill St' && $a['state_code'] === 'NY' && $a['country_code'] === 'US', json_encode($a));
 
+	// 3b. the phone: the customer's first, then the store's fallback; none at all gets a plain note (2.4.7)
+	reset_world(); $order = make_order(1060, false); $order->addr['billing_phone'] = '';
+	$GLOBALS['options']['print_app_lulu_fallback_phone'] = '+1 555 0100';
+	lulu\send_order(1060);
+	check('an order without a phone is sent with the store\'s fallback', json_decode(last_request('/print-jobs/')['args']['body'], true)['shipping_address']['phone_number'] === '+1 555 0100');
+	reset_world(); make_order(1061, false); $GLOBALS['options']['print_app_lulu_fallback_phone'] = '+1 555 0100';
+	lulu\send_order(1061);
+	check('the customer\'s own phone comes before the fallback', json_decode(last_request('/print-jobs/')['args']['body'], true)['shipping_address']['phone_number'] === '+1 212 555 0100');
+	reset_world(); $order = make_order(1062, false); $order->addr['billing_phone'] = '';
+	$GLOBALS['responders']['/print-jobs/'] = function () { return ['code' => 400, 'body' => json_encode(['shipping_address' => ['detail' => ['errors' => [['code' => 'REQUIRED', 'path' => 'phone_number', 'message' => 'Field phone_number is required']]]]])]; };
+	lulu\send_order(1062);
+	check('no phone and no fallback: a plain note says what to add, and where', !isset(json_decode(last_request('/print-jobs/')['args']['body'], true)['shipping_address']['phone_number'])
+		&& strpos(end($order->notes), 'needs a phone number') !== false && strpos(end($order->notes), 'Phone for deliveries without one') !== false && strpos(end($order->notes), 'REQUIRED') === false && !scheduled(lulu\SEND_HOOK), end($order->notes));
+
 	// 4. Lulu rejects the job (400): not retried
 	reset_world(); $order = make_order(1003);
 	$GLOBALS['responders']['/print-jobs/'] = function () { return ['code' => 400, 'body' => json_encode(['shipping_address' => ['street1' => ['Ensure this field has no more than 30 characters.']]])]; };

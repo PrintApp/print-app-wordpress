@@ -174,6 +174,8 @@
 			return trim((string) $order->$getter());
 		};
 		$phone = ($type === 'shipping' && method_exists($order, 'get_shipping_phone')) ? trim((string) $order->get_shipping_phone()) : '';
+		if ($phone === '') $phone = trim((string) $order->get_billing_phone());
+		if ($phone === '') $phone = trim((string) get_option('print_app_lulu_fallback_phone'));	// Lulu won't ship without one
 
 		return array_filter([
 			'name'         => trim($field('first_name') . ' ' . $field('last_name')),
@@ -184,7 +186,7 @@
 			'state_code'   => $field('state'),
 			'postcode'     => $field('postcode'),
 			'country_code' => $field('country'),
-			'phone_number' => $phone !== '' ? $phone : trim((string) $order->get_billing_phone()),
+			'phone_number' => $phone,
 			'email'        => trim((string) $order->get_billing_email()),
 		], function ($value) { return $value !== ''; });
 	}
@@ -355,6 +357,10 @@
 		if (is_wp_error($result)) return $result;
 
 		if ($result['status'] !== 201 || empty($result['body']['id'])) {
+			// Lulu's own wording for this one is a nested JSON error; WooCommerce leaves the phone optional
+			if ($result['status'] === 400 && strpos($result['raw'], 'phone_number') !== false && empty(shipping_address($order)['phone_number']))
+				return new \WP_Error('lulu_phone', 'Lulu needs a phone number for the delivery, and the order has none. Add one to the order\'s address, or set "Phone for deliveries without one" under PrintApp > Fulfilment providers > Lulu.', ['retry' => false]);
+
 			$retry = $result['status'] >= 500 || $result['status'] === 429;
 			return new \WP_Error('lulu_rejected', "Lulu didn't accept the print job (HTTP {$result['status']}): " . describe_error($result), ['retry' => $retry]);
 		}
