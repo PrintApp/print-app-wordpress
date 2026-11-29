@@ -31,6 +31,18 @@
 	const META_RATE_LEVEL = '_print_app_lulu_level';	// on the order's shipping line: the level the customer chose
 	const SHIPPING_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD'];	// the currencies Lulu prices shipping in
 
+	// Sending in steps: hosts stop a PHP run after 30-60 s or at their memory limit, and an order
+	// of many personalised items has as many cover PDFs (several MB each) to prepare. Covers are
+	// saved as they're ready, a run hands over to the next after STEP_SECONDS, and a run the
+	// server stops anyway is picked up by the safety-net run queued when it started.
+	const META_COVERS = '_print_app_lulu_covers';	// covers ready so far: "itemId:projectId" => URL
+	const META_RUNNING = '_print_app_lulu_running';	// set while a run works; still set = it was stopped
+	const META_INTERRUPTS = '_print_app_lulu_interrupts';
+	const STEP_SECONDS = 20;
+	const LOCK_SECONDS = 5 * MINUTE_IN_SECONDS;	// longer than any run that isn't stopped
+	const SAFETY_NET_SECONDS = 6 * MINUTE_IN_SECONDS;
+	const MAX_INTERRUPTS = 5;
+
 	// Orders are sent: switched on, with an API key and secret.
 	function enabled() {
 		return get_option('print_app_lulu_enabled') === 'on' && connected();
@@ -128,21 +140,29 @@
 	}
 
 	// Downloads the design's print-ready PDF and keeps a copy in the uploads folder, under an
-	// unguessable name, for Lulu to fetch. The URL of the copy, or WP_Error.
+	// unguessable name, for Lulu to fetch. Streamed straight to the file: covers run to several
+	// MB, and held in memory a few of them were enough to stop the run. The URL of the copy, or
+	// WP_Error.
 	function store_cover($order, $project_id) {
-		$response = wp_remote_get('https://pdf.print.app/' . rawurlencode($project_id), ['timeout' => 120]);
-		if (is_wp_error($response)) return new \WP_Error('cover', $response->get_error_message(), ['retry' => true]);
+		$uploads = wp_upload_dir();
+		if (!empty($uploads['error'])) return new \WP_Error('cover', 'Saving the cover PDF failed: ' . $uploads['error'], ['retry' => true]);
+
+		$name = wp_unique_filename($uploads['path'], sanitize_file_name(sprintf('printapp-cover-%s-%s.pdf', $order->get_order_number(), wp_generate_password(24, false))));
+		$file = trailingslashit($uploads['path']) . $name;
+
+		$response = wp_remote_get('https://pdf.print.app/' . rawurlencode($project_id), ['timeout' => 120, 'stream' => true, 'filename' => $file]);
+		if (is_wp_error($response)) {
+			@unlink($file);
+			return new \WP_Error('cover', $response->get_error_message(), ['retry' => true]);
+		}
 
 		$code = wp_remote_retrieve_response_code($response);
-		$pdf = wp_remote_retrieve_body($response);
-		if ($code !== 200 || strncmp($pdf, '%PDF', 4) !== 0)
+		$head = is_readable($file) ? (string) file_get_contents($file, false, null, 0, 4) : '';
+		if ($code !== 200 || $head !== '%PDF') {
+			@unlink($file);
 			return new \WP_Error('cover', "The cover PDF for design $project_id could not be generated (HTTP $code).", ['retry' => true]);
-
-		$name = sanitize_file_name(sprintf('printapp-cover-%s-%s.pdf', $order->get_order_number(), wp_generate_password(24, false)));
-		$upload = wp_upload_bits($name, null, $pdf);
-		if (!empty($upload['error'])) return new \WP_Error('cover', 'Saving the cover PDF failed: ' . $upload['error'], ['retry' => true]);
-
-		return $upload['url'];
+		}
+		return trailingslashit($uploads['url']) . $name;
 	}
 
 	// Lulu's shipping address from the order: the shipping address, or the billing one when
@@ -302,8 +322,10 @@
 		return strlen($text) > 600 ? substr($text, 0, 600) . '…' : $text;
 	}
 
-	// Renders and stores the covers, then creates the print job. The job, or WP_Error with
-	// data ['retry' => bool]: only network trouble, rendering and 5xx/429 are worth retrying.
+	// Prepares the covers, then creates the print job. Each cover is kept on the order as soon as
+	// it's ready, so the next run carries on from there, and a run stops taking new covers after
+	// STEP_SECONDS. The job; true when covers are still to prepare; or WP_Error with data
+	// ['retry' => bool]: only network trouble, rendering and 5xx/429 are worth retrying.
 	function create_print_job($order) {
 		$lines = order_lines($order);
 		if (!$lines) return new \WP_Error('lulu_nothing', 'No order lines are set up for Lulu.', ['retry' => false]);
@@ -312,14 +334,24 @@
 		$token = token();
 		if (is_wp_error($token)) return $token;
 
-		$covers = [];
+		$covers = (array) ($order->get_meta(META_COVERS) ?: []);
+		$started = time();
 		foreach ($lines as $line) {
+			$key = $line['item_id'] . ':' . $line['project_id'];
+			if (!empty($covers[$key])) continue;
+			if (time() - $started >= STEP_SECONDS) return true;
+
 			$cover = store_cover($order, $line['project_id']);
 			if (is_wp_error($cover)) return $cover;
-			$covers[] = $cover;
+			$covers[$key] = $cover;
+			$order->update_meta_data(META_COVERS, $covers);
+			$order->save();
 		}
 
-		$result = request('POST', '/print-jobs/', print_job($order, $lines, $covers));
+		$urls = [];
+		foreach ($lines as $line) $urls[] = $covers[$line['item_id'] . ':' . $line['project_id']];
+
+		$result = request('POST', '/print-jobs/', print_job($order, $lines, $urls));
 		if (is_wp_error($result)) return $result;
 
 		if ($result['status'] !== 201 || empty($result['body']['id'])) {
@@ -329,11 +361,18 @@
 		return $result['body'];
 	}
 
+	// The next send run for an order; it replaces any queued one, so there's never more than one.
 	function schedule($order_id, $delay = 0) {
+		unschedule($order_id);
 		if (function_exists('as_schedule_single_action'))
 			as_schedule_single_action(time() + $delay, SEND_HOOK, [$order_id], 'printapp');
 		else
 			wp_schedule_single_event(time() + $delay, SEND_HOOK, [$order_id]);
+	}
+
+	function unschedule($order_id) {
+		if (function_exists('as_unschedule_all_actions')) as_unschedule_all_actions(SEND_HOOK, [$order_id], 'printapp');
+		else wp_clear_scheduled_hook(SEND_HOOK, [$order_id]);
 	}
 
 	// woocommerce_order_status_processing: the order is paid.
@@ -349,22 +388,44 @@
 		return $order->get_meta(META_JOB) && in_array($order->get_meta(META_STATUS), RESENDABLE, true);
 	}
 
-	// The scheduled send. Never sends an order twice: an order with a print job is skipped.
+	// The scheduled send, one step at a time (see STEP_SECONDS). Never sends an order twice: an
+	// order with a print job is skipped.
 	function send_order($order_id) {
 		$order = wc_get_order($order_id);
 		if (!$order || !enabled() || $order->get_meta(META_JOB)) return;
 
-		$lock = 'print_app_lulu_lock_' . $order_id;	// a retry and a manual send could overlap
-		if (get_transient($lock)) return;
-		set_transient($lock, 1, 10 * MINUTE_IN_SECONDS);
+		$lock = 'print_app_lulu_lock_' . $order_id;	// two runs at once could both send the order
+		if (get_transient($lock)) {
+			schedule($order_id, LOCK_SECONDS);	// another run is at it: look again once it's done
+			return;
+		}
+		set_transient($lock, 1, LOCK_SECONDS);
+
+		$environment = environment() === 'sandbox' ? ' (sandbox)' : '';
+		if (!sent_order_continues($order, $environment)) {
+			delete_transient($lock);
+			return;
+		}
+
+		// the safety net: if the server stops this run part-way, a later one picks the order up
+		schedule($order_id, SAFETY_NET_SECONDS);
+		$order->update_meta_data(META_RUNNING, time());
+		$order->save();
 
 		try {
 			$job = create_print_job($order);
 		} finally {
 			delete_transient($lock);
 		}
+		$order->delete_meta_data(META_RUNNING);
 
-		$environment = environment() === 'sandbox' ? ' (sandbox)' : '';
+		if ($job === true) {	// covers still to prepare: the next step, straight away
+			$order->save();
+			schedule($order_id);
+			return;
+		}
+		unschedule($order_id);
+		$order->delete_meta_data(META_INTERRUPTS);
 
 		if (is_wp_error($job)) {
 			$attempts = (int) $order->get_meta(META_ATTEMPTS) + 1;
@@ -387,6 +448,7 @@
 		$order->update_meta_data(META_SENT_AT, time());
 		$order->delete_meta_data(META_ATTEMPTS);
 		$order->delete_meta_data(META_TRACKING);
+		$order->delete_meta_data(META_COVERS);
 		$order->add_order_note(sprintf(
 			'Lulu%s: sent as print job #%s (status: %s). Lulu holds a new job until it is paid for in your Lulu account, unless you keep a payment card on file there.',
 			$environment, $job['id'], $status
@@ -394,6 +456,31 @@
 		$order->save();
 
 		schedule_check($order_id, CHECK_FIRST);
+	}
+
+	// Whether a run can go ahead after the last one. A last run still marked running never
+	// finished: the server stopped it. That's noted, and the order continues from the covers
+	// already saved, up to MAX_INTERRUPTS times; then it stops for the merchant to look at.
+	function sent_order_continues($order, $environment) {
+		if (!$order->get_meta(META_RUNNING)) return true;
+
+		$interrupts = (int) $order->get_meta(META_INTERRUPTS) + 1;
+		$order->delete_meta_data(META_RUNNING);
+		$order->update_meta_data(META_INTERRUPTS, $interrupts);
+		$ready = count((array) ($order->get_meta(META_COVERS) ?: []));
+		$total = count(order_lines($order));
+
+		if ($interrupts > MAX_INTERRUPTS) {
+			$order->update_meta_data(META_STATUS, 'NOT_SENT');
+			$order->add_order_note(sprintf('Lulu%s: not sent. The server stopped preparing the covers %d times (%d of %d ready). Check its PHP memory and time limits, then use the order action "Send Print.App designs to Lulu".',
+				$environment, MAX_INTERRUPTS, $ready, $total));
+			$order->save();
+			unschedule($order->get_id());
+			return false;
+		}
+		$order->add_order_note(sprintf('Lulu%s: the server stopped the last attempt part-way (%d of %d covers ready). Carrying on from there.', $environment, $ready, $total));
+		$order->save();
+		return true;
 	}
 
 	// The next automatic status check for an order; never more than one queued.

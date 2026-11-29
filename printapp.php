@@ -3,7 +3,7 @@
  * 	Plugin Name: 			Print.App
  * 	Plugin URI: 			https://print.app
  * 	Description: 			Empower your customers to personalize products like Business Cards, Photo Prints, T-Shirts, Mugs, Banners, Canvases, etc. on your store before purchase
- * 	Version: 				2.4.5
+ * 	Version: 				2.4.6
  * 	Requires at least: 		3.8
  * 	Requires PHP:      		7.4
  * 	Author:            		Print.App ApS

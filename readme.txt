@@ -3,7 +3,7 @@ Contributors: Print.App
 Tags: customizer, photo album, print shop, web2print, gift print, diy print, product customizer, web-to-print, print software, print solution, HTML5 WYSIWYG, t-shirt designer, wysiwyg print editor, business card
 Requires at least: 3.8
 Tested up to: 7.1
-Stable tag: 2.4.5
+Stable tag: 2.4.6
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -100,6 +100,10 @@ Check out our [website for more details](https://print.app)
 3. Admin settings manager.
 
 == Changelog ==
+
+= 2.4.6 =
+Fixed Lulu orders with several personalised items not reaching Lulu: on many hosts the server stopped the background task part-way through preparing the cover PDFs, with no order note and no retry. Covers are now downloaded straight to a file instead of into memory, prepared a few at a time with progress saved on the order, and a task the server stops anyway is picked up again automatically, with a note in the order
+Fixed a manual "Send Print.App designs to Lulu" doing nothing for up to 10 minutes after an interrupted attempt
 
 = 2.4.5 =
 New: the details the store chose to include with orders ("Include in order details" on a design object, e.g. the name on a business card) are added to the order line as their own fields, such as "Name: Jane Smith". They show in the order admin and order emails and come through the WooCommerce REST API and webhooks
