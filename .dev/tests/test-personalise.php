@@ -148,9 +148,16 @@ namespace {
 	$old = new Order(7, array());
 	check(strpos(capture(function () use ($old) { P\email_block($old, false, false, new Email('customer_completed_order')); }), 'acme?order=N7') !== false, 'older copy reads the saved meta');
 
-	// thank-you page and My Account: the signed link, once per page though both hooks fire
+	// thank-you page and My Account: the signed link, once per page though both hooks fire,
+	// and no count (the page is seen again after the customer has finished)
 	$page = capture(function () use ($order) { P\order_page_block($order); P\order_page_block(7); });
-	check(substr_count($page, 'Personalise now') === 1 && strpos($page, 'https://order.print.app/o/TOKEN') !== false, 'page button once, signed link');
+	check(substr_count($page, 'Open your order page') === 1 && strpos($page, 'https://order.print.app/o/TOKEN') !== false, 'page button once, signed link');
+	check(strpos($page, 'still need') === false && strpos($page, "check the ones you&#039;ve already done") !== false, 'page: neutral words, no count');
+
+	// an email sent an hour or more after recording (a re-sent invoice): neutral words too
+	$GLOBALS['orders'][7]->meta[P\META_RECORDED] = (string) (time() - 3700);
+	$late = capture(function () { P\email_block(wc_get_order(7), false, false, new Email('customer_invoice')); });
+	check(strpos($late, 'still need') === false && strpos($late, 'Open your order page') !== false && strpos($late, 'acme?order=N7') !== false, 'late email: neutral words, same link');
 
 	// the next paid hook does nothing
 	P\record_paid_order(7);

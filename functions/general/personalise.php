@@ -37,6 +37,9 @@
 	// The emails that carry the link (the customer's own, never the store's copies)
 	const EMAILS = array('customer_processing_order', 'customer_completed_order', 'customer_invoice');
 
+	// An email sent this long after the order was recorded doesn't show the waiting count
+	const FRESH_SECONDS = 3600;
+
 	// ── recording the paid order ──────────────────────────────────────────────
 
 	/**
@@ -250,6 +253,20 @@
 		);
 	}
 
+	/** Words that stay true whatever the customer has done since: the count is only what
+	 *  waited when the order was paid (the order page itself shows where each item stands). */
+	function neutral_message() {
+		return __("Personalise them on your order page, or check the ones you've already done.", 'printapp');
+	}
+
+	/** Whether the waiting count still describes the order: it was recorded moments ago, as
+	 *  for the emails sent when the order is paid. A copy sent later (an invoice the store
+	 *  re-sends) gets the neutral words. */
+	function count_is_current($order) {
+		$recorded = (string) order_meta($order, META_RECORDED);
+		return ctype_digit($recorded) && (time() - (int) $recorded) < FRESH_SECONDS;
+	}
+
 	/** woocommerce_email_order_details: a button in the customer's order emails. */
 	function email_block($order, $sent_to_admin, $plain_text, $email = null) {
 		if ($sent_to_admin || !is_object($order)) return;
@@ -259,19 +276,24 @@
 		if ($count < 1 || $url === '') return;
 
 		$title = __('Personalise your items', 'printapp');
+		$current = count_is_current($order);
+		$text = $current ? message($count) : neutral_message();
+		$button = $current ? __('Personalise now', 'printapp') : __('Open your order page', 'printapp');
 		if ($plain_text) {
-			echo "\n" . $title . "\n" . message($count) . "\n" . esc_url($url) . "\n\n";
+			echo "\n" . $title . "\n" . $text . "\n" . esc_url($url) . "\n\n";
 			return;
 		}
 		echo '<table cellspacing="0" cellpadding="0" border="0" style="width:100%; border-collapse:collapse; margin:0 0 24px 0;"><tr><td style="padding:16px; border:1px solid #e5e5e5;">'
 			. '<h2 style="margin:0 0 8px 0;">' . esc_html($title) . '</h2>'
-			. '<p style="margin:0 0 16px 0;">' . esc_html(message($count)) . '</p>'
-			. '<a href="' . esc_url($url) . '" style="display:inline-block; padding:12px 20px; background:#1f1f1f; color:#ffffff; text-decoration:none; border-radius:4px; font-weight:bold;">' . esc_html__('Personalise now', 'printapp') . '</a>'
+			. '<p style="margin:0 0 16px 0;">' . esc_html($text) . '</p>'
+			. '<a href="' . esc_url($url) . '" style="display:inline-block; padding:12px 20px; background:#1f1f1f; color:#ffffff; text-decoration:none; border-radius:4px; font-weight:bold;">' . esc_html($button) . '</a>'
 			. '</td></tr></table>';
 	}
 
 	/**
-	 * The thank-you page and My Account → order: the same button, once per page.
+	 * The thank-you page and My Account → order: a button to the order page, once per page.
+	 * No count: these pages are seen again after the customer has finished (back from the
+	 * order page, or days later), when the count from payment time would be wrong.
 	 * woocommerce_order_details_after_order_table ($order) and woocommerce_thankyou
 	 * ($order_id) both fire on the classic thank-you page; block themes may fire only one.
 	 */
@@ -286,7 +308,7 @@
 
 		echo '<section class="printapp-personalise" style="margin:24px 0; padding:16px; border:1px solid rgba(0,0,0,.15);">'
 			. '<h2>' . esc_html__('Personalise your items', 'printapp') . '</h2>'
-			. '<p>' . esc_html(message($count)) . '</p>'
-			. '<p><a class="button" href="' . esc_url($url) . '">' . esc_html__('Personalise now', 'printapp') . '</a></p>'
+			. '<p>' . esc_html(neutral_message()) . '</p>'
+			. '<p><a class="button" href="' . esc_url($url) . '">' . esc_html__('Open your order page', 'printapp') . '</a></p>'
 			. '</section>';
 	}
