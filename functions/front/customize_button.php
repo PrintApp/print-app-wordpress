@@ -25,7 +25,9 @@
 		// load the client-class script...
 		$lang_code = substr(get_bloginfo('language'), 0, 2);
 		if (!$lang_code) $lang_code = 'en';
-		$run_url = PRINT_APP_RUN_BASE_URL . $printapp_domain_key . '/' . $post->ID . '/wp?lang=' . $lang_code;
+		//	pv: this plugin's version. run.print.app sends a product's personalise-after-checkout
+		//	timing only to 2.5.0 or later, which sends the paid order to Print.App.
+		$run_url = PRINT_APP_RUN_BASE_URL . $printapp_domain_key . '/' . $post->ID . '/wp?lang=' . $lang_code . '&pv=' . PRINT_APP_VERSION;
 		wp_enqueue_script('print_app_class', $run_url, '', '', true);
 
 		//	Variable products: hand the runtime the selected variation's

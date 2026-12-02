@@ -73,6 +73,16 @@
 
         add_action('woocommerce_new_order', 'printapp\\functions\\admin\\handle_new_order', 10, 2);
 
+        // Personalise after checkout: send each paid order to Print.App (before the status
+        // emails go, so they carry the link), then show the link (functions/general/personalise.php)
+        add_action('woocommerce_order_status_processing', 'printapp\\functions\\personalise\\record_paid_order', 5, 2);
+        add_action('woocommerce_order_status_completed', 'printapp\\functions\\personalise\\record_paid_order', 5, 2);
+        add_action('woocommerce_payment_complete', 'printapp\\functions\\personalise\\record_paid_order', 10, 1);
+        add_action(\printapp\functions\personalise\RETRY_HOOK, 'printapp\\functions\\personalise\\retry');
+        add_action('woocommerce_email_order_details', 'printapp\\functions\\personalise\\email_block', 15, 4);
+        add_action('woocommerce_order_details_after_order_table', 'printapp\\functions\\personalise\\order_page_block', 10, 1);
+        add_action('woocommerce_thankyou', 'printapp\\functions\\personalise\\order_page_block', 10, 1);
+
         // Send to Lulu: queue paid orders; the queued send runs from cron / Action Scheduler
         add_action('woocommerce_order_status_processing', 'printapp\\functions\\lulu\\queue_order');
         add_action(\printapp\functions\lulu\SEND_HOOK, 'printapp\\functions\\lulu\\send_order');
