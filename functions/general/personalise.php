@@ -37,7 +37,12 @@
 	// The emails that carry the link (the customer's own, never the store's copies)
 	const EMAILS = array('customer_processing_order', 'customer_completed_order', 'customer_invoice');
 
-	// An email sent this long after the order was recorded doesn't show the waiting count
+	// The one email that shows how many items wait: it goes when the order is paid, just after
+	// the count is recorded. The others (completed, an invoice the store sends) go later, when
+	// the customer may have finished, so they get words that stay true.
+	const COUNT_EMAIL = 'customer_processing_order';
+
+	// Even that email shows the count only this soon after recording (it can be re-sent)
 	const FRESH_SECONDS = 3600;
 
 	// ── recording the paid order ──────────────────────────────────────────────
@@ -259,10 +264,12 @@
 		return __("Personalise them on your order page, or check the ones you've already done.", 'printapp');
 	}
 
-	/** Whether the waiting count still describes the order: it was recorded moments ago, as
-	 *  for the emails sent when the order is paid. A copy sent later (an invoice the store
-	 *  re-sends) gets the neutral words. */
-	function count_is_current($order) {
+	/** Whether this email may say how many items wait: only the Processing email, sent when
+	 *  the order is paid, and only soon after the count was recorded. Every other email (the
+	 *  completed one, an invoice the store sends, even minutes later) gets the neutral words:
+	 *  the customer may already have finished. */
+	function count_is_current($order, $email = null) {
+		if (!is_object($email) || !isset($email->id) || $email->id !== COUNT_EMAIL) return false;
 		$recorded = (string) order_meta($order, META_RECORDED);
 		return ctype_digit($recorded) && (time() - (int) $recorded) < FRESH_SECONDS;
 	}
@@ -276,7 +283,7 @@
 		if ($count < 1 || $url === '') return;
 
 		$title = __('Personalise your items', 'printapp');
-		$current = count_is_current($order);
+		$current = count_is_current($order, $email);
 		$text = $current ? message($count) : neutral_message();
 		$button = $current ? __('Personalise now', 'printapp') : __('Open your order page', 'printapp');
 		if ($plain_text) {

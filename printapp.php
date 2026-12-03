@@ -3,7 +3,7 @@
  * 	Plugin Name: 			Print.App
  * 	Plugin URI: 			https://print.app
  * 	Description: 			Empower your customers to personalize products like Business Cards, Photo Prints, T-Shirts, Mugs, Banners, Canvases, etc. on your store before purchase
- * 	Version: 				2.5.0
+ * 	Version: 				2.5.1
  * 	Requires at least: 		3.8
  * 	Requires PHP:      		7.4
  * 	Author:            		Print.App ApS
@@ -112,7 +112,7 @@
 			public function define_constants() {
 				// The plugin's version, sent to Print.App with each product page and paid order:
 				// personalise after checkout is switched on only from 2.5.0 (keep it in step with the header).
-				define('PRINT_APP_VERSION', '2.5.0');
+				define('PRINT_APP_VERSION', '2.5.1');
 				define('PRINT_APP_PLUGIN_BASENAME', plugin_basename(__FILE__));
 				define('PRINT_APP_RUN_BASE_URL', 'https://run.print.app/');
 				define('PRINT_APP_DESIGN_SELECT_JS', plugin_dir_url( __FILE__ ) . 'js/design-select.js');

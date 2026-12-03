@@ -154,10 +154,19 @@ namespace {
 	check(substr_count($page, 'Open your order page') === 1 && strpos($page, 'https://order.print.app/o/TOKEN') !== false, 'page button once, signed link');
 	check(strpos($page, 'still need') === false && strpos($page, "check the ones you&#039;ve already done") !== false, 'page: neutral words, no count');
 
-	// an email sent an hour or more after recording (a re-sent invoice): neutral words too
+	// 2.5.1: only the Processing email (sent at payment) shows the count. An invoice the store
+	// sends or the completed email, even minutes later, gets the neutral words: the customer
+	// may already have finished (the wp.demo test re-sent an invoice 4 minutes after paying)
+	foreach (array('customer_invoice', 'customer_completed_order') as $id) {
+		$soon = capture(function () use ($id) { P\email_block(wc_get_order(7), false, false, new Email($id)); });
+		check(strpos($soon, 'still need') === false && strpos($soon, 'Open your order page') !== false && strpos($soon, 'acme?order=N7') !== false, "$id right away: neutral words, same link");
+	}
+	check(strpos(capture(function () { P\email_block(wc_get_order(7), false, false, null); }), 'still need') === false, 'unknown email: neutral words');
+
+	// the Processing email sent (or re-sent) an hour or more after recording: neutral words too
 	$GLOBALS['orders'][7]->meta[P\META_RECORDED] = (string) (time() - 3700);
-	$late = capture(function () { P\email_block(wc_get_order(7), false, false, new Email('customer_invoice')); });
-	check(strpos($late, 'still need') === false && strpos($late, 'Open your order page') !== false && strpos($late, 'acme?order=N7') !== false, 'late email: neutral words, same link');
+	$late = capture(function () { P\email_block(wc_get_order(7), false, false, new Email('customer_processing_order')); });
+	check(strpos($late, 'still need') === false && strpos($late, 'Open your order page') !== false && strpos($late, 'acme?order=N7') !== false, 'late Processing email: neutral words, same link');
 
 	// the next paid hook does nothing
 	P\record_paid_order(7);
