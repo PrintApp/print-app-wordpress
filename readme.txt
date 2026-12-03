@@ -3,7 +3,7 @@ Contributors: Print.App
 Tags: customizer, photo album, print shop, web2print, gift print, diy print, product customizer, web-to-print, print software, print solution, HTML5 WYSIWYG, t-shirt designer, wysiwyg print editor, business card
 Requires at least: 3.8
 Tested up to: 7.1
-Stable tag: 2.5.0
+Stable tag: 2.5.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -100,6 +100,9 @@ Check out our [website for more details](https://print.app)
 3. Admin settings manager.
 
 == Changelog ==
+
+= 2.5.1 =
+Fixed: personalise after checkout. Only the email sent when the order is paid says how many items still need personalising. The completed-order email and an invoice you send from the order screen now say "Personalise them on your order page, or check the ones you've already done", because the customer may already have finished
 
 = 2.5.0 =
 New: personalise after checkout. In the Print.App dashboard you can let customers buy a product first and personalise it afterwards, on your store's own order page. Such a product can be added to the cart without a design. Once the order is paid, Print.App records the items still to personalise, and the customer gets a "Personalise your items" button in their order emails, on the thank-you page and in My Account. The order gets a note with the customer's link
