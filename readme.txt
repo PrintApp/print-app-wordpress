@@ -3,7 +3,7 @@ Contributors: Print.App
 Tags: customizer, photo album, print shop, web2print, gift print, diy print, product customizer, web-to-print, print software, print solution, HTML5 WYSIWYG, t-shirt designer, wysiwyg print editor, business card
 Requires at least: 3.8
 Tested up to: 7.1
-Stable tag: 2.5.1
+Stable tag: 2.5.2
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -100,6 +100,10 @@ Check out our [website for more details](https://print.app)
 3. Admin settings manager.
 
 == Changelog ==
+
+= 2.5.2 =
+Fixed: an order could arrive without the customer's design. A product that must be personalised before it is bought (Customization Required in Print.App) could still be added to the cart from a category or related-products listing, a cart plugin or the Store API, which skipped the product page. Now, for those products only: the listing button says Personalise and opens the product page, adding one to the cart without a design is refused wherever it comes from, and the cart and checkout ask the customer to personalise any line that has no design. Every other product works as before, and if Print.App can't be reached nothing is held
+Changed: Order again brings each item's design with it
 
 = 2.5.1 =
 Fixed: personalise after checkout. Only the email sent when the order is paid says how many items still need personalising. The completed-order email and an invoice you send from the order screen now say "Personalise them on your order page, or check the ones you've already done", because the customer may already have finished

@@ -62,6 +62,17 @@
 
             // my recent order page..
             add_action('woocommerce_before_my_account', 'printapp\\functions\\front\\my_recent_order');
+
+            // Products that need a design first (functions/general/requires_design.php): listing
+            // buttons go to the product page, and nothing adds one to the cart without a design
+            add_filter('woocommerce_product_add_to_cart_url', 'printapp\\functions\\requires_design\\add_to_cart_url', 20, 2);
+            add_filter('woocommerce_product_add_to_cart_text', 'printapp\\functions\\requires_design\\add_to_cart_text', 20, 2);
+            add_filter('woocommerce_product_add_to_cart_description', 'printapp\\functions\\requires_design\\add_to_cart_description', 20, 2);
+            add_filter('woocommerce_product_supports', 'printapp\\functions\\requires_design\\supports', 20, 3);
+            add_filter('woocommerce_loop_add_to_cart_args', 'printapp\\functions\\requires_design\\loop_args', 20, 2);
+            add_filter('woocommerce_add_to_cart_validation', 'printapp\\functions\\requires_design\\validate_add', 20, 6);
+            add_filter('woocommerce_order_again_cart_item_data', 'printapp\\functions\\requires_design\\order_again_data', 10, 3);
+            add_action('woocommerce_check_cart_items', 'printapp\\functions\\requires_design\\check_cart_items', 20);
             
         }
 
