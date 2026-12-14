@@ -20,11 +20,14 @@
      *   - the cart and checkout stop on a line that has no design.
      * Every other product is left exactly as it was.
      *
-     * Fails open: when Print.App can't be reached, nothing is held, so an outage never
-     * stops a store selling. The list is kept for a few minutes.
+     * The list is kept for a few minutes. When Print.App can't be reached, the last list
+     * it sent is used (2.5.3: a store that must never ship an order without its design
+     * can't lose the check during an outage). Only a store that never got a list yet,
+     * no key, or Print.App unreachable since install, holds nothing.
      */
 
     const TRANSIENT = 'print_app_requires_design_';
+    const LAST_GOOD = 'print_app_requires_design_last_';	// option: the last list Print.App sent
     const RETRY_SECONDS = 60;
 
     function endpoint() {
@@ -38,7 +41,7 @@
 
     /**
      * ['products' => ['12440' => true, ...], 'labels' => [...]], or null when it isn't
-     * known (no key yet, Print.App unreachable): then nothing is held.
+     * known (no key yet, or Print.App never answered): then nothing is held.
      */
     function product_list() {
         static $memo = false;
@@ -49,7 +52,7 @@
 
         $lang = lang_code();
         $cached = get_transient(TRANSIENT . $lang);
-        if (is_array($cached)) return $memo = (empty($cached['failed']) ? $cached : null);
+        if (is_array($cached)) return $memo = (empty($cached['failed']) ? $cached : last_good($lang));
 
         $response = wp_remote_get(add_query_arg('lang', $lang, endpoint()), [
             'headers' => ['Authorization' => 'Bearer ' . $secret, 'Accept' => 'application/json'],
@@ -61,7 +64,7 @@
                 || !is_array($body) || !isset($body['products']) || !is_array($body['products'])) {
             // ask again in a minute, not on every page in between
             set_transient(TRANSIENT . $lang, ['failed' => true], RETRY_SECONDS);
-            return $memo = null;
+            return $memo = last_good($lang);
         }
 
         $list = [
@@ -70,7 +73,14 @@
         ];
         $ttl = isset($body['ttl']) ? (int) $body['ttl'] : 300;
         set_transient(TRANSIENT . $lang, $list, max(60, min(3600, $ttl)));
+        if (get_option(LAST_GOOD . $lang) !== $list) update_option(LAST_GOOD . $lang, $list, false);
         return $memo = $list;
+    }
+
+    /** The last list Print.App sent, kept for when it can't be reached; null if none yet. */
+    function last_good($lang) {
+        $list = get_option(LAST_GOOD . $lang);
+        return (is_array($list) && isset($list['products']) && is_array($list['products'])) ? $list : null;
     }
 
     /** Whether this product (a variation counts as its parent) needs a design first. */
@@ -100,12 +110,26 @@
             'add_refused'    => 'Personalise <a href="%2$s">%1$s</a> before adding it to your cart.',
             /* translators: %1$s: product name, %2$s: product page URL */
             'missing_design' => '“%1$s” is in your cart without its design. Remove it, then <a href="%2$s">personalise it</a>.',
+            // to the store (order notes and emails)
+            /* translators: %s: product names */
+            'note_missing_design'      => 'Print.App: this order has no design for %s, which must be personalised. Contact the customer before production.',
+            /* translators: %s: order number */
+            'mail_missing_subject'     => 'Order %s: an item has no design',
+            'note_link_failed'         => 'Print.App: this order could not be linked to its designs after several attempts. The designs are on the order lines; contact Print.App support so the projects are kept.',
+            'mail_link_failed_subject' => 'An order could not be linked to its Print.App designs',
+            /* translators: %1$s: order number, %2$s: order admin URL */
+            'mail_order_line'          => 'Order %1$s: %2$s',
         ];
         $own = [
             'fr' => [
                 'personalise'    => 'Personnaliser',
                 'add_refused'    => 'Personnalisez <a href="%2$s">%1$s</a> avant de l\'ajouter à votre panier.',
                 'missing_design' => '« %1$s » est dans votre panier sans personnalisation. Retirez-le, puis <a href="%2$s">personnalisez-le</a>.',
+                'note_missing_design'      => 'Print.App : cette commande n\'a pas de design pour %s, qui doit être personnalisé. Contactez le client avant la production.',
+                'mail_missing_subject'     => 'Commande %s : un article n\'a pas de design',
+                'note_link_failed'         => 'Print.App : cette commande n\'a pas pu être rattachée à ses designs après plusieurs tentatives. Les designs sont sur les lignes de commande ; contactez le support Print.App pour que les projets soient conservés.',
+                'mail_link_failed_subject' => 'Une commande n\'a pas pu être rattachée à ses designs Print.App',
+                'mail_order_line'          => 'Commande %1$s : %2$s',
             ],
             'de' => [
                 'personalise'    => 'Personalisieren',

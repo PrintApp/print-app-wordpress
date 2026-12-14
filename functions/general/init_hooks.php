@@ -58,7 +58,7 @@
             add_filter('woocommerce_store_api_cart_item_images', 'printapp\\functions\\front\\store_api_cart_item_images', 10, 3);
 
             // add the customization data to the order item
-            add_filter('woocommerce_checkout_create_order_line_item', 'printapp\\functions\\front\\add_order_item_meta', 70, 2);
+            add_filter('woocommerce_checkout_create_order_line_item', 'printapp\\functions\\front\\add_order_item_meta', 70, 4);
 
             // my recent order page..
             add_action('woocommerce_before_my_account', 'printapp\\functions\\front\\my_recent_order');
@@ -82,7 +82,14 @@
         add_action('wp_ajax_nopriv_print_app_reset_project', 'printapp\\functions\\front\\reset_project_sess');
         add_action('wp_ajax_print_app_reset_project', 'printapp\\functions\\front\\reset_project_sess');
 
-        add_action('woocommerce_new_order', 'printapp\\functions\\admin\\handle_new_order', 10, 2);
+        // Link each order to its designs in Print.App, with retries, and flag a line that needs a
+        // design but has none (functions/general/order_link.php). Some checkouts create the order
+        // before its items, so it runs again when the checkout is processed and when it is paid.
+        add_action('woocommerce_new_order', 'printapp\\functions\\order_link\\process', 10, 2);
+        add_action('woocommerce_checkout_order_processed', 'printapp\\functions\\order_link\\on_checkout_processed', 20, 3);
+        add_action('woocommerce_store_api_checkout_order_processed', 'printapp\\functions\\order_link\\process', 20, 1);
+        add_action('woocommerce_payment_complete', 'printapp\\functions\\order_link\\process', 20, 1);
+        add_action(\printapp\functions\order_link\RETRY_HOOK, 'printapp\\functions\\order_link\\retry');
 
         // Personalise after checkout: send each paid order to Print.App (before the status
         // emails go, so they carry the link), then show the link (functions/general/personalise.php)

@@ -57,46 +57,10 @@
 		return $formatted_meta;
 	}
 
-	function handle_new_order( $order_id, $order ) {
-		$items = $order->get_items();
-		$project_ids = [];
-		
-		$user_data = [
-            'id' => $order->get_user_id(),
-            'first_name' => $order->get_billing_first_name(),
-            'last_name' => $order->get_billing_last_name(),
-            'email' => $order->get_billing_email(),
-			'info' => 'Order Id: ' . $order_id,
-        ];
-
-		foreach ( $items as $item ) {
-			foreach ( $item->get_meta_data() as $item_meta ) {
-				if ( $item_meta->key === PRINT_APP_CUSTOMIZATION_KEY ) {
-					$print_app_customization = $item_meta->value;
-
-					if ( !empty($print_app_customization['projectId']) ) {
-						$project_ids[] = $print_app_customization['projectId'];
-					}
-				}
-			}
-		}
-
-		if ( count($project_ids) ) {
-			$auth_key = 'Bearer ' . get_option('print_app_secret_key');
-
-			$response = wp_remote_post(PRINT_APP_UPDATE_USER_ENDPOINT, [
-				'headers' => [ 'Authorization' => $auth_key ],
-				'body'    => json_encode([
-					'projectIds' => $project_ids,
-					'user'     => $user_data,
-				]),
-				'method'  => 'POST',
-			]);
-
-			if ( is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200 ) {
-				error_log( '[PRINTAPP] Failed to append user ID to projects: ' . print_r($response, true) );
-			}
-		}
+	// Linking moved to functions/general/order_link.php (2.5.3: retried, and the store is told
+	// when it fails). Kept for anything that still calls it.
+	function handle_new_order( $order_id, $order = null ) {
+		\printapp\functions\order_link\process($order ? $order : $order_id);
 	}
 
 	// this is for backward compatibility v1, to display old orders pre-installing this version
