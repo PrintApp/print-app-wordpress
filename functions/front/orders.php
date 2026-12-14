@@ -2,8 +2,15 @@
 
     namespace printapp\functions\front;
 
-    function add_order_item_meta($order_item, $cart_item_key) {
-		$cart_item = WC()->cart->get_cart_item( $cart_item_key );
+    /**
+     * The design goes onto the order line from the cart line WooCommerce hands this hook
+     * ($values). Until 2.5.3 it was looked up again in WC()->cart by key, which a
+     * checkout or payment plugin building the order from its own cart could miss: the
+     * order line then went in without the design that was in the cart.
+     */
+    function add_order_item_meta($order_item, $cart_item_key, $values = null, $order = null) {
+		$cart_item = (is_array($values) && !empty($values[PRINT_APP_CUSTOMIZATION_KEY])) ? $values : null;
+		if (!$cart_item && function_exists('WC') && WC()->cart) $cart_item = WC()->cart->get_cart_item($cart_item_key);
 
         if (empty($cart_item) || empty($cart_item[PRINT_APP_CUSTOMIZATION_KEY])) return;
 
